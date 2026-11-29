@@ -211,6 +211,7 @@ export default function SecurityPage() {
 
   // 删表批后因子只剩 TOTP；轮换机制下唯一 TOTP 是稳态（服务端护栏兜底）。
   const hasTotp = factors.length > 0
+  const totpAvailable = status !== null && status.totpAvailable !== false
 
   function grantDialogTitle(): string {
     if (!pendingGrant) return ""
@@ -223,7 +224,7 @@ export default function SecurityPage() {
     <div className="space-y-6">
       <PageHeader
         title={t("账号与安全")}
-        description={t("管理 TOTP 验证器与恢复码；敏感操作需要验证码和当前密码。")}
+        description={totpAvailable ? t("管理 TOTP 验证器与恢复码；敏感操作需要验证码和当前密码。") : undefined}
       />
       <Card>
         <CardHeader>
@@ -268,6 +269,7 @@ export default function SecurityPage() {
               meAuthNavigation.start("/me/security", true)
             }}>{t("重新认证")}</a></Button>}
           </div>}
+          {totpAvailable && <>
           {status?.requiresReconfiguration && (
             <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
               {t("账号带有旧版两步验证标记但没有可用因子：下次登录会进入重新配置流程，请按页面指引重新设置。")}
@@ -470,6 +472,7 @@ export default function SecurityPage() {
               </DialogFooter>
             </DialogContent>}
           </Dialog>
+          </>}
         </>
       )}
     </div>

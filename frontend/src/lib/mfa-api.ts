@@ -13,6 +13,7 @@ import { currentMfaSubject, meAuthLifecycle, markOperationUncertain } from "@/li
 const MFA_BASE = "/account/mfa/user"
 
 export type MfaStatus = {
+  totpAvailable?: boolean
   hasActiveFactor: boolean
   requiresReconfiguration: boolean
   recoveryCodeCount: number

@@ -160,6 +160,21 @@ describe("SecurityPage", () => {
     expect(screen.queryByText("fixture-recovery")).not.toBeInTheDocument()
   })
 
+  it("shows password settings and hides two-step settings when the tenant disables TOTP", async () => {
+    routeFetch([
+      ["/account/mfa/user/status", () => jsonResponse({
+        totpAvailable: false, hasActiveFactor: false, requiresReconfiguration: false, recoveryCodeCount: 0,
+      })],
+      ["/account/mfa/user/factors", () => jsonResponse([])],
+    ])
+    render(<Providers><SecurityPage /></Providers>)
+
+    await waitFor(() => expect(screen.queryByText("加载中…")).not.toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "修改密码" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "开始配置 TOTP" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "生成新恢复码" })).not.toBeInTheDocument()
+  })
+
   it("shows the TOTP revocation explanation in English", async () => {
     localStorage.setItem("panda.me.lang", "en")
     routeFetch(totpUserState())
