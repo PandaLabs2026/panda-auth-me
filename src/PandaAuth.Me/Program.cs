@@ -461,7 +461,7 @@ app.MapPost("/me/api/logout", async (HttpContext context, IAntiforgery antiforge
     {
         try
         {
-            if (context.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>(PandaAuthSessionApi.SharedLogoutEnabled))
+            if (!publicAccounts && context.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>(PandaAuthSessionApi.SharedLogoutEnabled))
                     await sessionStateClient.RevokeLoginAsync(context.User.FindFirstValue(PandaAuthClaims.SsoSessionId)!, context.RequestAborted);
             await sessionStateClient.RevokeAsync(sessionId, context.RequestAborted);
         }
