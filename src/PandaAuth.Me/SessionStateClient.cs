@@ -66,7 +66,8 @@ public sealed class SessionStateClient(HttpClient http, IConfiguration configura
             using var form = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "client_credentials",
-                ["client_id"] = PandaAuthSessionApi.MeClientId,
+                ["client_id"] = configuration.GetValue<bool>("Auth:PublicAccounts")
+                    ? PandaAuthSessionApi.PublicMeClientId : PandaAuthSessionApi.MeClientId,
                 ["client_secret"] = secret,
                 ["scope"] = PandaAuthSessionApi.Scope,
             });

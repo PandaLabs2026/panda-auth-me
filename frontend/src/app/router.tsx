@@ -1,3 +1,4 @@
+import { accountPath } from "@/lib/fetch-with-timeout"
 import { lazy, Suspense } from "react"
 import { createBrowserRouter, Navigate } from "react-router"
 import { ExternalLinkIcon, LogOutIcon, ShieldCheckIcon, UserRoundIcon } from "lucide-react"
@@ -54,7 +55,7 @@ export function AppShell() {
       translate={t}
       identityPresentation={profile}
       brand={
-        <img src="/me/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain object-left" />
+        <img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain object-left" />
       }
       headerActions={<HeaderActions />}
       commandActions={[

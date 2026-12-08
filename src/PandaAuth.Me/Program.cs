@@ -17,6 +17,9 @@ using PandaAuth.Shared;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
 var builder = WebApplication.CreateBuilder(args);
+var publicAccounts = builder.Configuration.GetValue<bool>("Auth:PublicAccounts");
+var accountPathBase = publicAccounts ? "/public" : "";
+var accountCookie = publicAccounts ? "PandaAuth.Me.Public" : "PandaAuth.Me";
 
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -35,6 +38,7 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 builder.Services.AddAntiforgery(options =>
 {
     options.HeaderName = "X-XSRF-Token";
+    if (publicAccounts) options.Cookie.Name = "PandaAuth.Me.Public.Antiforgery";
     if (!builder.Environment.IsDevelopment())
     {
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
@@ -48,11 +52,11 @@ builder.Services
     })
     .AddCookie(options =>
     {
-        options.Cookie.Name = "PandaAuth.Me";
+        options.Cookie.Name = accountCookie;
         options.Cookie.HttpOnly = true;
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-        options.Cookie.Path = "/me";
+        options.Cookie.Path = accountPathBase + "/me";
         // 时效：不沿用 ASP.NET Core 默认的「14 天滑动过期」——这枚 Cookie 里装着 refresh_token
         // （IDP 侧有效期 14 天），默认值等于把一枚长期凭据长期留在浏览器上。收紧为
         // 「闲置 8 小时过期、有活动即滑动续期」：这是安全与免重复登录之间的取舍——
@@ -137,7 +141,7 @@ if (!string.IsNullOrWhiteSpace(dataProtectionKeyPath))
     builder.Services
         .AddDataProtection()
         .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeyPath))
-        .SetApplicationName("PandaAuth.Me");
+        .SetApplicationName(accountCookie);
     clientCredentials = ClientKeys.LoadOrCreate(dataProtectionKeyPath);
 }
 
@@ -170,6 +174,9 @@ if (!builder.Environment.IsDevelopment())
         throw new InvalidOperationException("缺少 Auth:SessionState:ClientSecret 配置（生产必须注入 Me 专用会话 API 密钥）。");
 }
 var clientId = builder.Configuration["Auth:ClientId"] ?? "me-web";
+if (publicAccounts && (clientId == "me-web" || issuer.OriginalString != "https://auth.pandacloud.cc/" ||
+    builder.Configuration.GetValue<bool>("Auth:TenantRouting:Enabled")))
+    throw new InvalidOperationException("Public accounts require a distinct client on the registered platform issuer.");
 // 机密客户端密钥失败关闭：缺失/为空即拒绝启动，不回退明文默认值（与 server 侧 Seeder 行为对齐）。
 var clientSecret = builder.Configuration["Auth:ClientSecret"];
 if (string.IsNullOrWhiteSpace(clientSecret))
@@ -261,10 +268,12 @@ builder.Services.AddOpenIddict()
             },
             // 实际回调路由为 /me/callback/login/{provider}（Caddy 以 /me 路径反代），默认值须带 /me 前缀。
             // 相对 URI 按请求的 host/scheme 解析，开发与生产同值可用；此处为硬编码，不存在按环境注入的通路。
-            RedirectUri = new Uri("me/callback/login/pandaauth", UriKind.Relative),
+            RedirectUri = publicAccounts ? new Uri(issuer, "/public/me/callback/login/pandaauth")
+                : new Uri("me/callback/login/pandaauth", UriKind.Relative),
             // post-logout 回调必须是专用路径：/me/ 本身会被 OpenIddict 客户端拦截做登出回调提取，
 // 无参数的普通导航也被当作无 state 的回调以 400 拒绝（2026-10-01 实测，t0000 同病）。
-PostLogoutRedirectUri = new Uri("me/callback/logout/pandaauth", UriKind.Relative),
+PostLogoutRedirectUri = publicAccounts ? new Uri(issuer, "/public/me/callback/logout/pandaauth")
+    : new Uri("me/callback/logout/pandaauth", UriKind.Relative),
         };
         if (builder.Configuration.GetValue<bool>("Profile:Enabled"))
             registration.Scopes.UnionWith([ProfileScopes.Read, ProfileScopes.Write]);
@@ -302,6 +311,20 @@ app.Use(async (context, next) =>
 
 // Legacy host-network runtime trusts loopback; tenant bridge runtime trusts only its exact Docker gateway.
 app.UseForwardedHeaders(app.Services.GetRequiredService<IOptions<ForwardedHeadersOptions>>().Value);
+if (publicAccounts)
+{
+    app.Use(async (context, next) =>
+    {
+        if (!context.Request.Path.StartsWithSegments("/public/me"))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+        await next();
+    });
+    app.UsePathBase("/public");
+}
+
 
 // 必须显式声明且排在 UseForwardedHeaders 之后：最小托管会把认证/授权中间件自动插到管线最前，
 // 那样 OpenIddict 客户端在处理 /me/callback 时看到的还是还原前的 http scheme，
@@ -331,13 +354,15 @@ app.UseStaticFiles();
 app.MapGet("/me/login", (HttpContext context) =>
 {
     if (context.Request.Query["returnUrl"].Count > 1)
-        return Results.Content(MeAuthPage.Render("登录未完成", ["登录来源无效，请明确选择后续操作。"], true),
+        return Results.Content(MeAuthPage.Render("登录未完成", ["登录来源无效，请明确选择后续操作。"], true, pathBase: accountPathBase),
             "text/html; charset=utf-8", statusCode: StatusCodes.Status400BadRequest);
     var returnUrl = context.Request.Query["returnUrl"].ToString();
+    if (publicAccounts && returnUrl.StartsWith("/public/me", StringComparison.Ordinal))
+        returnUrl = returnUrl["/public".Length..];
     if (context.Request.Query.ContainsKey("error"))
         return Results.Content(MeAuthPage.Render("登录未完成", ["身份中心未完成本次登录，请明确选择重试。"],
-            false, returnUrl, "重试登录"), "text/html; charset=utf-8");
-    return Results.Challenge(new AuthenticationProperties { RedirectUri = LoginReturnUrl.Sanitize(returnUrl) });
+            false, returnUrl, "重试登录", accountPathBase), "text/html; charset=utf-8");
+    return Results.Challenge(new AuthenticationProperties { RedirectUri = accountPathBase + LoginReturnUrl.Sanitize(returnUrl) });
 }).AllowAnonymous();
 
 // OIDC 回调：复制身份与令牌到本服务会话 Cookie。
@@ -346,7 +371,7 @@ app.MapGet("/me/callback/login/{provider}", async (HttpContext context) =>
     var result = await context.AuthenticateAsync(OpenIddictClientAspNetCoreDefaults.AuthenticationScheme);
     if (result is not { Succeeded: true } || result.Principal is null)
     {
-        return Results.Content(MeAuthPage.Render("登录未完成", ["未能确认本次登录结果，请明确选择重试。"], false), "text/html; charset=utf-8");
+        return Results.Content(MeAuthPage.Render("登录未完成", ["未能确认本次登录结果，请明确选择重试。"], false, pathBase: accountPathBase), "text/html; charset=utf-8");
     }
 
     if (!TenantHostContext.TryValidate(context, result.Principal, out _, tenantRoutingEnabled))
@@ -409,7 +434,7 @@ app.MapGet("/me/callback/login/{provider}", async (HttpContext context) =>
     // 挑战阶段经 LoginReturnUrl.Sanitize 校验的 RedirectUri 随 state 令牌往返（加密签名，可信），
     // 在此回跳原始目标；缺失时回退首页。
     return Results.Redirect(
-        string.IsNullOrEmpty(result.Properties?.RedirectUri) ? LoginReturnUrl.Fallback : result.Properties!.RedirectUri!);
+        string.IsNullOrEmpty(result.Properties?.RedirectUri) ? accountPathBase + LoginReturnUrl.Fallback : result.Properties!.RedirectUri!);
 });
 
 // 退出：撤销 Cookie 中的 IDP 令牌 → 清本服务会话 → RP 发起 end-session（IDP 统一单点登出）。
@@ -436,7 +461,7 @@ app.MapPost("/me/api/logout", async (HttpContext context, IAntiforgery antiforge
     {
         try
         {
-            if (context.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>(PandaAuthSessionApi.SharedLogoutEnabled))
+            if (!publicAccounts && context.RequestServices.GetRequiredService<IConfiguration>().GetValue<bool>(PandaAuthSessionApi.SharedLogoutEnabled))
                     await sessionStateClient.RevokeLoginAsync(context.User.FindFirstValue(PandaAuthClaims.SsoSessionId)!, context.RequestAborted);
             await sessionStateClient.RevokeAsync(sessionId, context.RequestAborted);
         }
@@ -457,11 +482,18 @@ app.MapPost("/me/api/logout", async (HttpContext context, IAntiforgery antiforge
     await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     context.Response.Cookies.Append(MeLogoutProof.CookieName,
         context.RequestServices.GetRequiredService<MeLogoutProof>().Create(DateTimeOffset.UtcNow),
-        MeLogoutProof.CookieOptions);
+        LogoutProofOptions(context));
     return Results.SignOut(
-        new AuthenticationProperties { RedirectUri = "/me/signed-out" },
+        new AuthenticationProperties { RedirectUri = accountPathBase + "/me/signed-out" },
         [OpenIddictClientAspNetCoreDefaults.AuthenticationScheme]);
 });
+
+static CookieOptions LogoutProofOptions(HttpContext context)
+{
+    var options = MeLogoutProof.CookieOptions;
+    options.Path = context.Request.PathBase + options.Path;
+    return options;
+}
 
 static bool IsNativeLogoutForm(HttpContext context) =>
     context.Request.Path == "/me/api/logout" && context.Request.HasFormContentType &&
@@ -475,7 +507,7 @@ static IResult LogoutFailure(HttpContext context, int status, string detail)
     context.Response.Headers.XFrameOptions = "DENY";
     context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'none'; frame-ancestors 'none'";
     return Results.Content(MeAuthPage.Render("退出未完成", [detail,
-        "当前会话未确认已注销。请返回账户中心重新发起退出；此页面不会自动重试。"], true),
+        "当前会话未确认已注销。请返回账户中心重新发起退出；此页面不会自动重试。"], true, pathBase: context.Request.PathBase.Value ?? ""),
         "text/html; charset=utf-8", statusCode: status);
 }
 
@@ -483,14 +515,14 @@ app.MapGet("/me/signed-out", (HttpContext context, MeLogoutProof proof) =>
 {
     var confirmed = proof.Validate(context.Request.Cookies[MeLogoutProof.CookieName], DateTimeOffset.UtcNow,
         context.User.Identity?.IsAuthenticated == true);
-    context.Response.Cookies.Delete(MeLogoutProof.CookieName, MeLogoutProof.CookieOptions);
+    context.Response.Cookies.Delete(MeLogoutProof.CookieName, LogoutProofOptions(context));
     context.Response.Headers.CacheControl = "no-store";
     return Results.Content(MeAuthPage.Render("退出状态", [
         confirmed ? "本应用的本地会话已清除。" : "本应用的本地退出结果未确认。",
         "身份中心及关联应用的退出结果未确认。",
-        "如需重新进入账户中心，请明确选择继续登录。"], false), "text/html; charset=utf-8");
+        "如需重新进入账户中心，请明确选择继续登录。"], false, pathBase: accountPathBase), "text/html; charset=utf-8");
 }).AllowAnonymous();
-app.MapGet("/me/callback/logout/{provider}", () => Results.Redirect("/me/signed-out")).AllowAnonymous();
+app.MapGet("/me/callback/logout/{provider}", () => Results.Redirect(accountPathBase + "/me/signed-out")).AllowAnonymous();
 
 // 会话查询（SPA 用）：未登录 401，前端引导跳 /me/login。
 app.MapGet("/me/api/session", async (HttpContext context, MeSessionValidator validator) =>
@@ -511,6 +543,7 @@ app.MapGet("/me/api/session", async (HttpContext context, MeSessionValidator val
         appHomeUrl = portalHomeUrl,
         appHomeLabel = portalHomeLabel.Length == 0 ? null : portalHomeLabel,
         profileEditingEnabled = app.Configuration.GetValue<bool>("Profile:Enabled"),
+        publicAccounts,
     });
 });
 

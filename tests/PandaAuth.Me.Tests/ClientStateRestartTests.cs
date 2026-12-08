@@ -19,14 +19,23 @@ namespace PandaAuth.Me.Tests;
 public class ClientStateRestartTests
 {
     private const string Issuer = "https://idp.example.invalid/";
-    private sealed class CallbackFactory(string directory) : WebApplicationFactory<Program>
+    private sealed class CallbackFactory(string directory, bool publicAccounts = false) : WebApplicationFactory<Program>
     {
+        public string IssuerUrl => publicAccounts ? "https://auth.pandacloud.cc/" : Issuer;
+        public string PathBase => publicAccounts ? "/public" : "";
+        public string BrowserOrigin => publicAccounts ? IssuerUrl : "https://localhost";
+
         public int TokenRequests;
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Auth:ClientSecret", "fixture-secret");
-            builder.UseSetting("Auth:Issuer", Issuer);
+            builder.UseSetting("Auth:Issuer", IssuerUrl);
+            if (publicAccounts)
+            {
+                builder.UseSetting("Auth:PublicAccounts", "true");
+                builder.UseSetting("Auth:ClientId", "me-public-test");
+            }
             builder.UseSetting("Auth:DataProtectionKeyPath", directory);
             builder.ConfigureServices(services =>
             {
@@ -36,9 +45,9 @@ public class ClientStateRestartTests
                 {
                     var configuration = new OpenIddictConfiguration
                     {
-                        Issuer = new Uri(Issuer),
-                        AuthorizationEndpoint = new Uri(Issuer + "connect/authorize"),
-                        TokenEndpoint = new Uri(Issuer + "connect/token"),
+                        Issuer = new Uri(IssuerUrl),
+                        AuthorizationEndpoint = new Uri(IssuerUrl + "connect/authorize"),
+                        TokenEndpoint = new Uri(IssuerUrl + "connect/token"),
                     };
                     configuration.GrantTypesSupported.Add(GrantTypes.AuthorizationCode);
                     configuration.GrantTypesSupported.Add(GrantTypes.RefreshToken);
@@ -58,28 +67,28 @@ public class ClientStateRestartTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Assert.Equal(Issuer + "connect/token", request.RequestUri!.AbsoluteUri);
+            Assert.Equal(factory.IssuerUrl + "connect/token", request.RequestUri!.AbsoluteUri);
             Interlocked.Increment(ref factory.TokenRequests);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
             { Content = new StringContent("{\"error\":\"server_error\"}", System.Text.Encoding.UTF8, "application/json") });
         }
     }
     private static HttpClient Client(CallbackFactory factory) => factory.CreateClient(new WebApplicationFactoryClientOptions
-    { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
+    { BaseAddress = new Uri(factory.BrowserOrigin), AllowAutoRedirect = false, HandleCookies = false });
     private static string DirectoryPath()
     {
         var path=Path.Combine(Path.GetTempPath(),"panda-me-state-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(path);return path;
     }
     private static async Task<(string State,string Cookie)> Challenge(CallbackFactory factory)
     {
-        using var client=Client(factory);using var r=await client.GetAsync("/me/login");Assert.Equal(HttpStatusCode.Redirect,r.StatusCode);
+        using var client=Client(factory);using var r=await client.GetAsync(factory.PathBase + "/me/login");Assert.Equal(HttpStatusCode.Redirect,r.StatusCode);
         var state=QueryHelpers.ParseQuery(r.Headers.Location!.Query)["state"].ToString();Assert.NotEmpty(state);
         var cookie=r.Headers.GetValues("Set-Cookie").Single(c=>c.Contains("OpenIddict",StringComparison.OrdinalIgnoreCase)).Split(';')[0];
         return (state,cookie);
     }
     private static async Task Callback(CallbackFactory factory,(string State,string Cookie) challenge)
     {
-        using var client=Client(factory);using var request=new HttpRequestMessage(HttpMethod.Get,"/me/callback/login/pandaauth?code=fixture-code&state="+Uri.EscapeDataString(challenge.State));
+        using var client=Client(factory);using var request=new HttpRequestMessage(HttpMethod.Get,factory.PathBase + "/me/callback/login/pandaauth?code=fixture-code&state="+Uri.EscapeDataString(challenge.State));
         request.Headers.Add("Cookie",challenge.Cookie);using var response=await client.SendAsync(request);
         // The offline token endpoint deliberately rejects exchange; observe TokenRequests, not UI status.
     }
@@ -95,6 +104,26 @@ public class ClientStateRestartTests
         var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
         Assert.Contains("Auth:DataProtectionKeyPath", error.Message);
     }
+    [Fact]
+    public async Task PublicPathsReachTheOidcCallbackAndRejectPlatformPaths()
+    {
+        var directory = DirectoryPath();
+        try
+        {
+            using var factory = new CallbackFactory(directory, publicAccounts: true);
+            using var browser = Client(factory);
+            using var platform = await browser.GetAsync("/me/login");
+            Assert.Equal(HttpStatusCode.NotFound, platform.StatusCode);
+            using var start = await browser.GetAsync("/public/me/login");
+            Assert.Equal(HttpStatusCode.Redirect, start.StatusCode);
+            var query = QueryHelpers.ParseQuery(start.Headers.Location!.Query);
+            Assert.Equal("https://auth.pandacloud.cc/public/me/callback/login/pandaauth", query["redirect_uri"].ToString());
+            await Callback(factory, await Challenge(factory));
+            Assert.Equal(1, factory.TokenRequests);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
     [Fact]
     public async Task SameDirectoryRestart_StateReachesTokenExchange()
     {

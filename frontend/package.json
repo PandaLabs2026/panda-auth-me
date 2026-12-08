@@ -11,6 +11,7 @@
     "prebuild": "node scripts/capacity-build.mjs",
     "test:capacity": "node --test scripts/",
     "build": "tsc --noEmit && vite build",
+    "build:public": "node scripts/capacity-build.mjs && tsc --noEmit && vite build --mode public-account",
     "preview": "vite preview",
     "test": "vitest run",
     "lint": "eslint ."

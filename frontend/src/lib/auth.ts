@@ -2,7 +2,7 @@ import { createContext, useContext } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { useAuthState } from "@/components/patterns/auth/context"
 import { meAuthLifecycle } from "@/lib/auth-lifecycle"
-import { fetchWithTimeout } from "@/lib/fetch-with-timeout"
+import { accountPath, fetchWithTimeout } from "@/lib/fetch-with-timeout"
 import { notify } from "@/lib/notify"
 
 /**
@@ -29,6 +29,7 @@ export interface Session {
   appHomeUrl?: string | null
   appHomeLabel?: string | null
   profileEditingEnabled?: boolean
+  publicAccounts?: boolean
 }
 
 /** BFF 会话契约（camelCase，对应 Program.cs 的会话端点）。 */
@@ -41,6 +42,7 @@ type BffSession = {
   appHomeUrl: string | null
   appHomeLabel?: string | null
   profileEditingEnabled?: boolean
+  publicAccounts?: boolean
 }
 
 function isBffSession(value: unknown): value is BffSession {
@@ -96,6 +98,7 @@ export const sessionApi = {
           appHomeUrl: raw.appHomeUrl,
           appHomeLabel: raw.appHomeLabel,
           profileEditingEnabled: raw.profileEditingEnabled === true,
+          ...(raw.publicAccounts === true && { publicAccounts: true }),
         }
       },
       10_000,
@@ -116,7 +119,7 @@ export const sessionApi = {
     if (typeof token !== "string" || !token) throw new Error("退出请求缺少防伪凭据。")
     const form = document.createElement("form")
     form.method = "post"
-    form.action = "/me/api/logout"
+    form.action = accountPath("/me/api/logout")
     form.hidden = true
     const field = document.createElement("input")
     field.type = "hidden"

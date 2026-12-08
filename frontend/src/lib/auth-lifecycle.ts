@@ -1,7 +1,8 @@
+import { accountPath } from "@/lib/fetch-with-timeout"
 import { createAuthLifecycle } from "@/components/patterns/auth/lifecycle"
 import { createAuthNavigation } from "@/components/patterns/auth/navigation"
 export const meAuthLifecycle = createAuthLifecycle()
-export const meAuthNavigation = createAuthNavigation({key: "panda.me.auth", loginPath: "/me/login", home: "/me/"})
+export const meAuthNavigation = createAuthNavigation({key: "panda.me.auth", loginPath: accountPath("/me/login"), home: accountPath("/me/")})
 let uncertain = false
 let releaseUncertain: (() => void) | undefined
 let subject: string | undefined
