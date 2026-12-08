@@ -234,15 +234,15 @@ export default function SecurityPage() {
         <CardContent className="space-y-3">
           <p>{t("登录邮箱")} · {loginEmail ?? t("邮箱暂不可用")}</p>
           <div className="flex flex-wrap gap-2">
-            <Button ref={emailTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
-              onClick={() => setCredentialPanel("email")}>{t("更换登录邮箱")}</Button>
+            {!session?.publicAccounts && <Button ref={emailTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
+              onClick={() => setCredentialPanel("email")}>{t("更换登录邮箱")}</Button>}
             <Button ref={passwordTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
               onClick={() => setCredentialPanel("password")}>{t("修改密码")}</Button>
           </div>
         </CardContent>
       </Card>
       {credentialPanel && session?.subject && <CredentialPanel key={credentialPanel + ":" + session.subject}
-        kind={credentialPanel} subject={session.subject} trigger={credentialPanel === "email" ? emailTrigger : passwordTrigger}
+        kind={credentialPanel} subject={session.subject} publicAccounts={session.publicAccounts} trigger={credentialPanel === "email" ? emailTrigger : passwordTrigger}
         onClose={closeCredentialPanel} />}
 
       {loading && (

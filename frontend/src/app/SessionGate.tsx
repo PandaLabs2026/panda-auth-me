@@ -1,3 +1,4 @@
+import { accountPath } from "@/lib/fetch-with-timeout"
 import { useI18n } from "@/lib/i18n"
 import { Fragment, useLayoutEffect, useMemo, useRef, type ReactNode } from "react"
 import { useLocation } from "react-router"
@@ -31,8 +32,8 @@ export function SessionGate({children}: {children: ReactNode}) {
     },
   }), [client])
   return <AuthBoundary translate={t} adapter={adapter} lifecycle={meAuthLifecycle} navigation={meAuthNavigation}
-    target={"/me" + (location.pathname === "/" ? "/" : location.pathname) + location.search}
-    revalidateOnResume recoveryPresentation="quiet" brand={<img src="/me/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain"/>}>
+    target={accountPath("/me" + (location.pathname === "/" ? "/" : location.pathname) + location.search)}
+    revalidateOnResume recoveryPresentation="quiet" brand={<img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain"/>}>
     <MissingNameContext.Provider value={t("未设置名称")}><AccountContent>{children}</AccountContent></MissingNameContext.Provider>
   </AuthBoundary>
 }

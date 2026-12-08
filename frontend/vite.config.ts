@@ -17,9 +17,9 @@ const appVersion = (() => {
 })()
 
 // 对齐 panda-webapp 模式：构建产物直接落到 .NET BFF 的 wwwroot/me。
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
-  base: "/me/",
+  base: mode === "public-account" ? "/public/me/" : "/me/",
   plugins: [react(), tailwindcss(), {
     name: 'pandalabs-app-title',
     transformIndexHtml: {
@@ -77,4 +77,4 @@ export default defineConfig({
     restoreMocks: true,
     pool: "threads",
   },
-})
+}))

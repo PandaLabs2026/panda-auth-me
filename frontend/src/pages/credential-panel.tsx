@@ -24,15 +24,18 @@ const messages: Record<string, string> = {
   token_invalid: "验证令牌错误、已使用或已过期。",
 }
 
-export default function CredentialPanel({ kind, subject, trigger, onClose }: {
+export default function CredentialPanel({ kind, subject, publicAccounts, trigger, onClose }: {
   kind: "email" | "password"
   subject: string
+  publicAccounts?: boolean
   trigger: RefObject<HTMLButtonElement | null>
   onClose: () => void
 }) {
   const { t } = useI18n()
   const changingPassword = kind === "password"
-  const startPath = changingPassword ? "/account/change-password" : "/account/change-email"
+  const startPath = changingPassword
+    ? publicAccounts ? "/account/public/change-password" : "/account/change-password"
+    : "/account/change-email"
   const unavailable = changingPassword ? "密码修改暂不可用，请稍后重试。" : "登录邮箱编辑暂不可用，请稍后重试。"
   const [newPassword, setNewPassword] = useState("")
   const [step, setStep] = useState<"email" | "verify" | "done" | "reauthenticate">("email")

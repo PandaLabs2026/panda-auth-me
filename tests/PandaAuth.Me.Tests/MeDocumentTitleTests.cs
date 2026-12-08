@@ -14,4 +14,12 @@ public class MeDocumentTitleTests
         Assert.Contains("<title>PandaAuth 账户中心 | Panda Labs</title>", html);
         Assert.Contains(heading, html);
     }
+
+    [Fact]
+    public void PublicStatusPageKeepsLinksOnPublicAccountCenter()
+    {
+        var html = MeAuthPage.Render("登录未完成", ["请重试。"], false, "/me/security", pathBase: "/public");
+        Assert.Contains("src=\"/public/me/pandaauth-logo-horizontal.png\"", html);
+        Assert.Contains("href=\"/public/me/sign-in?returnUrl=%2Fpublic%2Fme%2Fsecurity\"", html);
+    }
 }

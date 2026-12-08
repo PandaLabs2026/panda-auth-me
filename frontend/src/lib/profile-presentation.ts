@@ -1,3 +1,4 @@
+import { accountPath } from "@/lib/fetch-with-timeout"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createContext, useEffect, useSyncExternalStore } from "react"
 import { useSession } from "./auth"
@@ -37,7 +38,7 @@ export function useProfilePresentation(): ProfilePresentation {
     staleTime: Infinity,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      const response = await fetch("/me/api/profile/avatar", {
+      const response = await fetch(accountPath("/me/api/profile/avatar"), {
         credentials: "same-origin", cache: "no-store", redirect: "error", signal,
       })
       if (!response.ok || response.headers.get("Content-Type")?.split(";")[0] !== "image/png") return ""
