@@ -22,6 +22,8 @@ Default redirect URIs in the local [Auth configuration](src/PandaAuth.Me/appsett
 
 The [Dockerfile](Dockerfile) uses the **workspace root** as its build context (the project references sibling Share, so it is not a self-contained build from this repository's own context; context filtering comes from the sibling `Dockerfile.dockerignore`, and this repository's `.dockerignore` does not apply to a workspace-root context). The runtime stage starts as the non-root `app` user (uid 1654), carries an image-level `HEALTHCHECK`, and pre-creates plus `chown`s the DataProtection key directory (a missing or root-owned directory makes the application fail closed). That context has produced the me image actually running in production.
 
+For the separate public account center, build the `public-account` target from the same workspace-root context. Its asset base is `/public/me/`, and its health endpoint is `/public/me/healthz`. Deploy it with its own confidential browser client, session API credential and DataProtection volume. The default Docker target continues to serve `/me/`.
+
 ## Private profile editor (opt-in)
 
 `/me/profile` edits the authenticated user's name, biography, avatar and independently verified contact email through `/me/api/profile`. Writes use BFF antiforgery and the Server revision; stale versions retain the draft for an explicit reread. Sign-in email, credentials, roles, organization audiences and public profiles have separate owners.
