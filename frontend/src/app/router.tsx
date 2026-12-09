@@ -55,7 +55,7 @@ export function AppShell() {
       translate={t}
       identityPresentation={profile}
       brand={
-        <img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain object-left" />
+        <img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth" className="h-9 w-auto max-w-full object-contain object-left" />
       }
       headerActions={<HeaderActions />}
       commandActions={[

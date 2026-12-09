@@ -40,7 +40,7 @@ describe("AppShell wiring", () => {
     )
 
     // 品牌使用注册的横版应用锁定组合。
-    const logo = screen.getByRole("img", { name: "PandaAuth by PandaLabs" })
+    const logo = screen.getByRole("img", { name: "PandaAuth" })
     expect(logo).toHaveAttribute("src", "/me/pandaauth-logo-horizontal.png")
     expect(logo).toHaveClass("h-9", "w-auto", "object-contain")
     expect(screen.queryByRole("link", { name: "账户总览" })).not.toBeInTheDocument()

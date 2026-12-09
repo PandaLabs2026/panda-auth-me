@@ -21,7 +21,7 @@ export default function LoginPage() {
     const started = meAuthNavigation.start(target)
     setLeaving(started); setBlocked(!started)
   }, [target, failed])
-  return <AuthStatusPage brand={<img src="/me/pandaauth-logo-horizontal.png" alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain"/>}
+  return <AuthStatusPage brand={<img src="/me/pandaauth-logo-horizontal.png" alt="PandaAuth" className="h-9 w-auto max-w-full object-contain"/>}
     title={t(blocked || failed ? "登录未完成" : "正在前往登录…")}
     description={t(blocked || failed ? "本次登录未完成，请明确选择后续操作。" : "正在前往统一身份认证，如未跳转请使用下方链接。")} busy={leaving}>
     <Button asChild><a href={meAuthNavigation.href(target)} onClick={event => {
