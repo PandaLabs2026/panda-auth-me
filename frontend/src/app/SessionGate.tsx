@@ -33,7 +33,7 @@ export function SessionGate({children}: {children: ReactNode}) {
   }), [client])
   return <AuthBoundary translate={t} adapter={adapter} lifecycle={meAuthLifecycle} navigation={meAuthNavigation}
     target={accountPath("/me" + (location.pathname === "/" ? "/" : location.pathname) + location.search)}
-    revalidateOnResume recoveryPresentation="quiet" brand={<img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth by PandaLabs" className="h-9 w-auto max-w-full object-contain"/>}>
+    revalidateOnResume recoveryPresentation="quiet" brand={<img src={accountPath("/me/pandaauth-logo-horizontal.png")} alt="PandaAuth" className="h-9 w-auto max-w-full object-contain"/>}>
     <MissingNameContext.Provider value={t("未设置名称")}><AccountContent>{children}</AccountContent></MissingNameContext.Provider>
   </AuthBoundary>
 }
