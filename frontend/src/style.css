@@ -1,3 +1,4 @@
+@import '@fontsource-variable/noto-sans-sc';
 @import 'tailwindcss';
 @import 'tw-animate-css';
 /* shadcn/typeset 排版层(官方正典原文,机制说明见文件头;模板 v0.5.2 起随样式基线入库)。 */
@@ -44,7 +45,7 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
   /* 字体 token:全站单源(模板 v0.3.8 起,typeset 的 heading/mono 旋钮也消费这里)。 */
-  --font-sans: system-ui, "Segoe UI", "Microsoft YaHei", sans-serif;
+  --font-sans: "Noto Sans SC Variable", system-ui, sans-serif;
   --font-heading: var(--font-sans);
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
 }
