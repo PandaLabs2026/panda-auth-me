@@ -6,7 +6,7 @@
 
 # ================= 前端构建 =================
 # 基础镜像 digest 钉值，原 tag：node:24-bookworm-slim（2026-10-06 解析）
-FROM node@sha256:5cbc7caba8c2c0f0bca675d1b61b9f2857e1cf1853c6164ee9dd409501a936e7 AS frontend
+FROM node@sha256:5cbc7caba8c2c0f0bca675d1b61b9f2857e1cf1853c6164ee9dd409501a936e7 AS frontend-dependencies
 WORKDIR /src/panda-auth-me/frontend
 # lockfile 必选：去掉 `*` 通配后缺失即构建失败，避免装出与提交内容无关的依赖树
 COPY panda-auth-me/frontend/package.json panda-auth-me/frontend/pnpm-lock.yaml ./
@@ -16,7 +16,13 @@ RUN --mount=type=cache,id=panda-auth-me-pnpm12-store,target=/pnpm/store,sharing=
     PNPM_CONFIG_STORE_DIR=/pnpm/store PNPM_CONFIG_CACHE_DIR=/pnpm/metadata \
     npm exec --yes --package=pnpm@12.21.0 -- pnpm install --frozen-lockfile --network-concurrency=8 --child-concurrency=1
 COPY panda-auth-me/frontend/ .
-RUN ./node_modules/.bin/tsc --noEmit && ./node_modules/.bin/vite build
+RUN ./node_modules/.bin/tsc --noEmit
+
+FROM frontend-dependencies AS frontend
+RUN ./node_modules/.bin/vite build
+
+FROM frontend-dependencies AS frontend-public
+RUN ./node_modules/.bin/vite build --mode public-account
 
 # ================= 后端构建 =================
 # 基础镜像 digest 钉值，原 tag：mcr.microsoft.com/dotnet/sdk:10.0（2026-10-06 解析）
@@ -38,7 +44,7 @@ RUN dotnet publish panda-auth-me/src/PandaAuth.Me -c Release -o /app --no-restor
 
 # ================= 运行阶段 =================
 # .NET/ASP.NET安全补丁10.0.15；与Server共用已核验的不可变运行时基线。
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:bfd912c83295ce66d4b706ebb8541b9f14259b0e76fbb88b2751f58ce2399d2e AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:bfd912c83295ce66d4b706ebb8541b9f14259b0e76fbb88b2751f58ce2399d2e AS runtime-base
 RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::Retries=0 -o Acquire::https::Timeout=30 update \
     && apt-get -o Acquire::Retries=0 install -y --no-install-recommends --only-upgrade apt=2.8.4ubuntu0.1 libapt-pkg6.0t64=2.8.4ubuntu0.1 \
@@ -48,7 +54,6 @@ WORKDIR /app
 
 # 非 root 运行：aspnet 基础镜像自带 uid 1654 的 app 用户
 COPY --chown=app:app --from=build /app .
-COPY --chown=app:app --from=frontend /src/panda-auth-me/src/PandaAuth.Me/wwwroot/me ./wwwroot/me/
 
 # DataProtection 密钥目录必须在镜像里预建并归 app 所有：命名卷首次创建时继承的是镜像内
 # 该路径的属主，目录缺失或属 root 时 app 写不进密钥，启动即失败（compose 挂载了本路径）。
@@ -60,6 +65,18 @@ ENV ASPNETCORE_ENVIRONMENT=Production \
 
 EXPOSE 9007
 
+USER app
+ENTRYPOINT ["dotnet", "PandaAuth.Me.dll"]
+
+FROM runtime-base AS public-account
+COPY --chown=app:app --from=frontend-public /src/panda-auth-me/src/PandaAuth.Me/wwwroot/me ./wwwroot/me/
+ENV Auth__PublicAccounts=true
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:9007/public/me/healthz || exit 1
+
+FROM runtime-base AS runtime
+COPY --chown=app:app --from=frontend /src/panda-auth-me/src/PandaAuth.Me/wwwroot/me ./wwwroot/me/
+
 # 镜像级探活（**仅在裸 docker run 下生效**）：deploy/docker-compose.yml 给每个服务都写了
 # 容器级 healthcheck，容器级优先、会**覆盖**本指令（已实测）。两处 URL 与参数刻意同构
 # （interval 30s / timeout 5s / retries 3）。compose 对 me/admin/website 用的
@@ -68,7 +85,3 @@ EXPOSE 9007
 # （实测 me 在容器启动后约 12s 即 healthy）。
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD curl -fsS http://127.0.0.1:9007/me/healthz || exit 1
-
-USER app
-
-ENTRYPOINT ["dotnet", "PandaAuth.Me.dll"]
