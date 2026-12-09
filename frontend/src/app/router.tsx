@@ -1,7 +1,7 @@
 import { accountPath } from "@/lib/fetch-with-timeout"
 import { lazy, Suspense } from "react"
 import { createBrowserRouter, Navigate } from "react-router"
-import { ExternalLinkIcon, LogOutIcon, ShieldCheckIcon, UserRoundIcon } from "lucide-react"
+import { ExternalLinkIcon, Grid2X2Icon, LogOutIcon, ShieldCheckIcon, UserRoundIcon } from "lucide-react"
 import AppLayout, { type NavItem } from "@/components/patterns/AppLayout"
 import HeaderActions from "@/components/header-actions"
 import { SessionGate } from "@/app/SessionGate"
@@ -20,6 +20,7 @@ import { ProfilePresentationContext, useProfilePresentation } from "@/lib/profil
  * 内容区沿用 Template 默认全宽布局。
  */
 
+const MyAppsPage = lazy(() => import("@/pages/my-apps"))
 const SecurityPage = lazy(() => import("@/pages/security"))
 const ProfileEditPage = lazy(() => import("@/pages/profile-edit"))
 
@@ -43,6 +44,7 @@ export function AppShell() {
   const { data: session } = useSession()
   const profile = useProfilePresentation()
   const navItems: NavItem[] = [
+    ...(session?.catalogueEnabled ? [{ to: "/my-apps", label: t("我的应用"), icon: Grid2X2Icon }] : []),
     ...(session?.profileEditingEnabled ? [{ to: "/profile", label: t("个人资料"), icon: UserRoundIcon }] : []),
     { to: "/security", label: t("账号与安全"), icon: ShieldCheckIcon },
   ]
@@ -115,6 +117,7 @@ export const router = createBrowserRouter(
       ),
       children: [
         { index: true, element: <AccountLanding /> },
+        { path: "my-apps", element: page(<MyAppsPage />) },
         { path: "security", element: page(<SecurityPage />) },
         { path: "profile", element: page(<ProfileEditPage />) },
         { path: "403", element: <ForbiddenPage /> },

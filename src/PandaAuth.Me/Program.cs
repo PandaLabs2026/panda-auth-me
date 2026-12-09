@@ -18,6 +18,8 @@ using static OpenIddict.Abstractions.OpenIddictConstants;
 
 var builder = WebApplication.CreateBuilder(args);
 var publicAccounts = builder.Configuration.GetValue<bool>("Auth:PublicAccounts");
+var accountRegistrationEnabled = publicAccounts && builder.Environment.IsDevelopment() &&
+    builder.Configuration.GetValue<bool>("AccountCenter:RegistrationEnabled");
 var accountPathBase = publicAccounts ? "/public" : "";
 var accountCookie = publicAccounts ? "PandaAuth.Me.Public" : "PandaAuth.Me";
 
@@ -221,6 +223,7 @@ builder.Services.AddHttpClient(MeSessionValidator.ClientName, client => client.T
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IMeSessionRefresher, MeSessionRefresher>();
 builder.Services.AddSingleton<MeSessionValidator>();
+AccountCatalogue.Configure(builder, publicAccounts);
 
 builder.Services.AddOpenIddict()
     .AddClient(options =>
@@ -362,7 +365,27 @@ app.MapGet("/me/login", (HttpContext context) =>
     if (context.Request.Query.ContainsKey("error"))
         return Results.Content(MeAuthPage.Render("登录未完成", ["身份中心未完成本次登录，请明确选择重试。"],
             false, returnUrl, "重试登录", accountPathBase), "text/html; charset=utf-8");
+    if (accountRegistrationEnabled && context.Request.Query["continue"] != "1")
+    {
+        var token = context.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(context);
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Content(MeAuthPage.Render("账户中心", [], false, returnUrl, "继续登录", accountPathBase,
+            token, accountPathBase + "/me/login?continue=1&returnUrl=" + Uri.EscapeDataString(LoginReturnUrl.Sanitize(returnUrl))),
+            "text/html; charset=utf-8");
+    }
     return Results.Challenge(new AuthenticationProperties { RedirectUri = accountPathBase + LoginReturnUrl.Sanitize(returnUrl) });
+}).AllowAnonymous();
+
+app.MapPost("/me/register", async (HttpContext context, IAntiforgery antiforgery) =>
+{
+    context.Response.Headers.CacheControl = "no-store";
+    if (!accountRegistrationEnabled) return Results.NotFound();
+    try { await antiforgery.ValidateRequestAsync(context); }
+    catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+
+    var properties = new AuthenticationProperties { RedirectUri = "/public/me/" };
+    properties.SetParameter(PandaAuthPublicRegistration.IntentParameter, PandaAuthPublicRegistration.IntentValue);
+    return Results.Challenge(properties);
 }).AllowAnonymous();
 
 // OIDC 回调：复制身份与令牌到本服务会话 Cookie。
@@ -544,6 +567,7 @@ app.MapGet("/me/api/session", async (HttpContext context, MeSessionValidator val
         appHomeLabel = portalHomeLabel.Length == 0 ? null : portalHomeLabel,
         profileEditingEnabled = app.Configuration.GetValue<bool>("Profile:Enabled"),
         publicAccounts,
+        catalogueEnabled = app.Services.GetService<AccountCatalogue>() is not null,
     });
 });
 
@@ -555,6 +579,7 @@ app.MapGet("/me/api/antiforgery", (HttpContext context, IAntiforgery antiforgery
 
 app.MapHealthChecks("/me/healthz");
 app.MapMeProfile(issuer);
+AccountCatalogue.Map(app, issuer);
 
 // SPA 回退：/me 下非文件路径一律返回 index.html。
 // SPA 入口 no-store：部署轮换后浏览器不得沿用旧前端（带哈希的静态资源仍可长缓存）。

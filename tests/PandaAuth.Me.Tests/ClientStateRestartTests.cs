@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Text.RegularExpressions;
+using PandaAuth.Shared;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
@@ -19,7 +21,7 @@ namespace PandaAuth.Me.Tests;
 public class ClientStateRestartTests
 {
     private const string Issuer = "https://idp.example.invalid/";
-    private sealed class CallbackFactory(string directory, bool publicAccounts = false) : WebApplicationFactory<Program>
+    private sealed class CallbackFactory(string directory, bool publicAccounts = false, bool registration = false) : WebApplicationFactory<Program>
     {
         public string IssuerUrl => publicAccounts ? "https://auth.pandacloud.cc/" : Issuer;
         public string PathBase => publicAccounts ? "/public" : "";
@@ -35,6 +37,7 @@ public class ClientStateRestartTests
             {
                 builder.UseSetting("Auth:PublicAccounts", "true");
                 builder.UseSetting("Auth:ClientId", "me-public-test");
+                builder.UseSetting("AccountCenter:RegistrationEnabled", registration.ToString());
             }
             builder.UseSetting("Auth:DataProtectionKeyPath", directory);
             builder.ConfigureServices(services =>
@@ -120,6 +123,42 @@ public class ClientStateRestartTests
             Assert.Equal("https://auth.pandacloud.cc/public/me/callback/login/pandaauth", query["redirect_uri"].ToString());
             await Callback(factory, await Challenge(factory));
             Assert.Equal(1, factory.TokenRequests);
+        }
+        finally { Directory.Delete(directory, true); }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PublicRegistrationRequiresOptInAndAntiforgery(bool enabled)
+    {
+        var directory = DirectoryPath();
+        try
+        {
+            using var factory = new CallbackFactory(directory, publicAccounts: true, registration: enabled);
+            using var browser = Client(factory);
+            using var missingToken = await browser.PostAsync("/public/me/register", new FormUrlEncodedContent([]));
+            Assert.Equal(enabled ? HttpStatusCode.BadRequest : HttpStatusCode.NotFound, missingToken.StatusCode);
+            using var entry = await browser.GetAsync("/public/me/login");
+            Assert.Equal(enabled ? HttpStatusCode.OK : HttpStatusCode.Redirect, entry.StatusCode);
+            if (!enabled) return;
+
+            var html = await entry.Content.ReadAsStringAsync();
+            var field = Regex.Match(html, """name="([^"]+)" value="([^"]+)""");
+            Assert.True(field.Success);
+            using var submit = new HttpRequestMessage(HttpMethod.Post, "/public/me/register")
+            {
+                Content = new FormUrlEncodedContent([new KeyValuePair<string, string>(
+                    field.Groups[1].Value, WebUtility.HtmlDecode(field.Groups[2].Value))])
+            };
+            submit.Headers.Add("Cookie", entry.Headers.GetValues("Set-Cookie").Single().Split(';')[0]);
+            using var challenge = await browser.SendAsync(submit);
+            Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+            var query = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query);
+            Assert.Equal(PandaAuthPublicRegistration.IntentValue, query[PandaAuthPublicRegistration.IntentParameter].ToString());
+            Assert.Equal(CodeChallengeMethods.Sha256, query["code_challenge_method"].ToString());
+            Assert.NotEmpty(query["state"].ToString());
+            Assert.NotEmpty(query["nonce"].ToString());
         }
         finally { Directory.Delete(directory, true); }
     }

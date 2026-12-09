@@ -204,16 +204,49 @@ public sealed class SessionStatusValidationTests
         Assert.All(response.Headers.GetValues("Set-Cookie"), value => Assert.True(Deleted(value)));
     }
 
+    [Fact]
+    public async Task PublicCatalogueRequiresAnActiveSessionAndUsesItsOwnCredential()
+    {
+        var state = new State("valid");
+        using var factory = Factory(state, publicCatalogue: true);
+        using var client = Client(factory);
+        using var anonymous = await client.GetAsync("/public/me/api/my-apps");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        Assert.Null(state.CatalogueToken);
+
+        client.DefaultRequestHeaders.Add("Cookie", Cookie(factory, "valid"));
+        using var allowed = await client.GetAsync("/public/me/api/my-apps");
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+        Assert.Equal(CatalogueToken, state.CatalogueToken);
+        Assert.Equal("{\"apps\":[]}", await allowed.Content.ReadAsStringAsync());
+
+        state.Revoked = true;
+        state.CatalogueToken = null;
+        using var revoked = await client.GetAsync("/public/me/api/my-apps");
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Null(state.CatalogueToken);
+    }
+
+    private const string CatalogueToken = "synthetic-catalogue-credential-0123456789";
+
     private static bool Deleted(string value) => value.Contains("expires=Thu, 01 Jan 1970", StringComparison.OrdinalIgnoreCase);
     private static HttpClient Client(WebApplicationFactory<Program> factory) => factory.CreateClient(new WebApplicationFactoryClientOptions
     { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
-    private static WebApplicationFactory<Program> Factory(State state)
+    private static WebApplicationFactory<Program> Factory(State state, bool publicCatalogue = false)
         => new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("Auth:ClientSecret", "fixture-secret");
             builder.UseSetting("Auth:SessionState:ClientSecret", "fixture-machine-secret");
             builder.UseSetting("Auth:Issuer", "https://idp.example.invalid/");
+            if (publicCatalogue)
+            {
+                builder.UseSetting("Auth:Issuer", "https://auth.pandacloud.cc/");
+                builder.UseSetting("Auth:PublicAccounts", "true");
+                builder.UseSetting("Auth:ClientId", "fixture-public-account");
+                builder.UseSetting("AccountCenter:CatalogueUrl", "https://catalogue.example.invalid");
+                builder.UseSetting("AccountCenter:CatalogueToken", CatalogueToken);
+            }
             builder.ConfigureServices(services =>
             {
                 services.AddSingleton<IMeSessionRefresher>(new Refresher(state));
@@ -240,6 +273,7 @@ public sealed class SessionStatusValidationTests
         public int UserinfoCalls;
         public int RefreshCalls;
         public volatile bool Revoked;
+        public string? CatalogueToken;
         public string? ProfileToken;
         public string? ProfileUrl;
         public string? ProfileRevision;
@@ -261,6 +295,12 @@ public sealed class SessionStatusValidationTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+            if (path == "/v1/my-apps")
+            {
+                state.CatalogueToken = request.Headers.Authorization?.Parameter;
+                Assert.Equal("https://catalogue.example.invalid/v1/my-apps", request.RequestUri.AbsoluteUri);
+                return Json("{\"apps\":[]}");
+            }
             if (path == PandaAuthProfileApi.Self)
             {
                 state.ProfileToken = request.Headers.Authorization?.Parameter;

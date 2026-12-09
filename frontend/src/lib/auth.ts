@@ -29,6 +29,7 @@ export interface Session {
   appHomeUrl?: string | null
   appHomeLabel?: string | null
   profileEditingEnabled?: boolean
+  catalogueEnabled?: boolean
   publicAccounts?: boolean
 }
 
@@ -42,6 +43,7 @@ type BffSession = {
   appHomeUrl: string | null
   appHomeLabel?: string | null
   profileEditingEnabled?: boolean
+  catalogueEnabled?: boolean
   publicAccounts?: boolean
 }
 
@@ -97,6 +99,7 @@ export const sessionApi = {
           subject: raw.subject,
           appHomeUrl: raw.appHomeUrl,
           appHomeLabel: raw.appHomeLabel,
+          catalogueEnabled: raw.catalogueEnabled === true,
           profileEditingEnabled: raw.profileEditingEnabled === true,
           ...(raw.publicAccounts === true && { publicAccounts: true }),
         }
