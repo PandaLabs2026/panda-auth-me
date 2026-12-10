@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <PackageReference Include="OpenIddict.AspNetCore" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="OpenIddict.Client.SystemNetHttp" />
   </ItemGroup>
 
