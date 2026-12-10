@@ -60,7 +60,7 @@ describe("sessionApi", () => {
 
 
 describe("session payload boundary", () => {
-  it.each([null, {}, {subject: "", roles: []}, {subject: "user", roles: "admin"}, {subject: "user", roles: [], name: 42}])("rejects malformed session %j without inferring authentication", async (payload) => {
+  it.each([null, {}, {subject: "", roles: []}, {subject: "user", roles: "admin"}])("rejects malformed session %j without inferring authentication", async (payload) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(payload), {headers: {"content-type": "application/json"}})))
     await expect(sessionApi.me()).rejects.toThrow()
   })
@@ -70,12 +70,11 @@ describe("session payload boundary", () => {
   })
 })
 
- describe("profile name projection", () => {
-  it.each([
-    [" Nick ", "Name", "Nick"], [" ", " Name ", "Name"],
-    [null, "Name", "Name"], [null, null, ""], [" ", " ", ""],
-  ])("uses only nonblank descriptive names (%s, %s)", async (nickname, name, expected) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({subject: "internal-secret-id", name, nickname, email: null, roles: ["admin"]}), {headers: {"content-type": "application/json"}})))
-    await expect(sessionApi.me()).resolves.toMatchObject({subject: "internal-secret-id", displayName: expected, roles: ["admin"]})
+it("keeps an older BFF session while ignoring legacy identity labels", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    subject: "internal-secret-id", name: "old-login", nickname: "old-alias", email: "user@example.invalid", roles: ["admin"],
+  }), {headers: {"content-type": "application/json"}})))
+  await expect(sessionApi.me()).resolves.toMatchObject({
+    subject: "internal-secret-id", displayName: "", email: "user@example.invalid", roles: ["admin"],
   })
- })
+})

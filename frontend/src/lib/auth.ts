@@ -35,9 +35,7 @@ export interface Session {
 /** BFF 会话契约（camelCase，对应 Program.cs 的会话端点）。 */
 type BffSession = {
   subject: string
-  name: string | null
   email: string | null
-  nickname: string | null
   roles: string[]
   appHomeUrl: string | null
   appHomeLabel?: string | null
@@ -50,7 +48,7 @@ function isBffSession(value: unknown): value is BffSession {
   const raw = value as Record<string, unknown>
   return typeof raw.subject === "string" && raw.subject.trim().length > 0
     && Array.isArray(raw.roles) && raw.roles.every((role) => typeof role === "string")
-    && ["name", "nickname", "email", "appHomeUrl", "appHomeLabel"].every(
+    && ["email", "appHomeUrl", "appHomeLabel"].every(
       (key) => raw[key] == null || typeof raw[key] === "string",
     )
 }
@@ -88,9 +86,8 @@ export const sessionApi = {
         const raw: unknown = await res.json()
         if (!isBffSession(raw)) throw new Error("会话响应格式无效")
         return {
-          displayName: [raw.nickname, raw.name].map(value => value?.trim()).find(value => value
-            && value !== raw.subject && value.toLowerCase() !== raw.email?.trim().toLowerCase()
-            && !/^[^\s@]+@[^\s@]+$/.test(value)) ?? "",
+          // Account presentation reads the current user's profile independently of the login session.
+          displayName: "",
           email: raw.email ?? undefined,
           roles: raw.roles,
           accountEntryUrl: null,

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
@@ -35,6 +36,9 @@ public sealed class SessionLifecycleRuntimeTests
         var now = DateTimeOffset.UtcNow;
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
             new Claim("sub", "fixture-user"),
+            new Claim("name", "legacy-login-identifier"),
+            new Claim(PandaAuth.Shared.PandaAuthClaims.Nickname, "legacy-nickname"),
+            new Claim("role", "fixture-role"),
             new Claim(MeSessionLifecycle.SessionIdClaimType, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             new Claim(PandaAuth.Shared.PandaAuthClaims.SsoSessionId, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
             new Claim(MeSessionLifecycle.StartedAtClaimType, now.ToUnixTimeSeconds().ToString()),
@@ -49,6 +53,11 @@ public sealed class SessionLifecycleRuntimeTests
 
         using var authenticated = await client.GetAsync("/me/api/session");
         Assert.Equal(HttpStatusCode.OK, authenticated.StatusCode);
+        using var session = JsonDocument.Parse(await authenticated.Content.ReadAsStringAsync());
+        Assert.Equal("fixture-user", session.RootElement.GetProperty("subject").GetString());
+        Assert.Equal("fixture-role", Assert.Single(session.RootElement.GetProperty("roles").EnumerateArray()).GetString());
+        Assert.False(session.RootElement.TryGetProperty("name", out _));
+        Assert.False(session.RootElement.TryGetProperty("nickname", out _));
         using (var scope = factory.Services.CreateScope())
             scope.ServiceProvider.GetRequiredService<MeSessionLifecycle>().Revoke(principal, properties);
         using var revoked = await client.GetAsync("/me/api/session");
