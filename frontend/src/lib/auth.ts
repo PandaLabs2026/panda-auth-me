@@ -132,10 +132,10 @@ export const sessionApi = {
 /** 会话查询：无会话=null（守卫据此跳登录），Query 缓存单飞。 */
 export const MissingNameContext = createContext("")
 
-export function useSession() {
+export function useSession(enabled = true) {
   const auth = useAuthState()
   const missingName = useContext(MissingNameContext)
-  return useQuery({ enabled: !auth.lifecycle, queryKey: ["session"], queryFn: ({ signal }) => sessionApi.me(signal), staleTime: 60_000, retry: false, select: data => data ? { ...data, displayName: data.displayName || missingName } : data })
+  return useQuery({ enabled: enabled && !auth.lifecycle, queryKey: ["session"], queryFn: ({ signal }) => sessionApi.me(signal), staleTime: 60_000, retry: false, select: data => data ? { ...data, displayName: data.displayName || missingName } : data })
 }
 
 export function useLogout() {

@@ -8,9 +8,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { markOperationUncertain, meAuthLifecycle, meAuthNavigation } from "@/lib/auth-lifecycle"
 import { fetchWithTimeout } from "@/lib/fetch-with-timeout"
+import { HOSTED_MFA, HOSTED_TICKET_HEADER } from "@/lib/mfa-api"
 import { useI18n } from "@/lib/i18n"
 
-const confirmPath = "/account/confirm-email-change"
 const securityPath = "/me/security"
 const jsonHeaders = { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" }
 const requestOptions = { credentials: "same-origin", cache: "no-store", redirect: "error" } as const
@@ -24,16 +24,19 @@ const messages: Record<string, string> = {
   token_invalid: "验证令牌错误、已使用或已过期。",
 }
 
-export default function CredentialPanel({ kind, subject, publicAccounts, trigger, onClose }: {
+export default function CredentialPanel({ kind, subject, publicAccounts, hostedTicket, trigger, onClose }: {
   kind: "email" | "password"
   subject: string
   publicAccounts?: boolean
+  hostedTicket?: string
   trigger: RefObject<HTMLButtonElement | null>
   onClose: () => void
 }) {
   const { t } = useI18n()
   const changingPassword = kind === "password"
-  const startPath = changingPassword
+  const confirmPath = hostedTicket ? HOSTED_MFA + "/credentials/confirm-email-change" : "/account/confirm-email-change"
+  const headers = hostedTicket ? { ...jsonHeaders, [HOSTED_TICKET_HEADER]: hostedTicket } : jsonHeaders
+  const startPath = hostedTicket ? HOSTED_MFA + (changingPassword ? "/credentials/change-password" : "/credentials/change-email") : changingPassword
     ? publicAccounts ? "/account/public/change-password" : "/account/change-password"
     : "/account/change-email"
   const unavailable = changingPassword ? "密码修改暂不可用，请稍后重试。" : "登录邮箱编辑暂不可用，请稍后重试。"
@@ -100,7 +103,7 @@ export default function CredentialPanel({ kind, subject, publicAccounts, trigger
     let posted = false
     setSaving(true); setError("")
     try {
-      const csrf = await fetchWithTimeout(startPath, { ...init, headers: jsonHeaders }, async response => {
+      const csrf = await fetchWithTimeout(startPath, { ...init, headers }, async response => {
         if (response.status === 401 || response.status === 403) return null
         if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
           throw new Error(unavailable)
@@ -121,7 +124,7 @@ export default function CredentialPanel({ kind, subject, publicAccounts, trigger
       posted = true
       await fetchWithTimeout(step === "email" ? startPath : confirmPath, {
         ...init, method: "POST", body,
-        headers: { ...jsonHeaders, RequestVerificationToken: csrf, "X-Panda-Account-Subject": subject },
+        headers: { ...headers, RequestVerificationToken: csrf, "X-Panda-Account-Subject": subject },
       }, async response => {
         if (!current()) return
         if (response.status === 204) {

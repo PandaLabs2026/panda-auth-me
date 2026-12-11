@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import QRCode from "qrcode"
 
 import { useAuthLeaveGuard } from "@/components/patterns/auth/context"
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { GrantRequiredError, MfaRequestError, StaleMfaResponseError, mfaApi, type MfaFactor, type MfaStatus } from "@/lib/mfa-api"
+import { GrantRequiredError, MfaRequestError, StaleMfaResponseError, createMfaApi, mfaApi, type MfaFactor, type MfaStatus } from "@/lib/mfa-api"
 import { useI18n } from "@/lib/i18n"
 import { ProfilePresentationContext } from "@/lib/profile-presentation"
 import { useSession } from "@/lib/auth"
@@ -28,10 +28,14 @@ import CredentialPanel from "@/pages/credential-panel"
  * TOTP 码 + 当前密码。授权对话框由服务端
  * 403 mfaGrantRequired 信号驱动，签发参数回显自服务端响应，两端口径不漂移。
  */
-export default function SecurityPage() {
+type HostedSession = { ticket: string; subject: string; publicAccounts: boolean; location: string }
+
+export default function SecurityPage({ hosted }: { hosted?: HostedSession } = {}) {
   const { t } = useI18n()
   const { loginEmail } = useContext(ProfilePresentationContext)
-  const { data: session } = useSession()
+  const { data } = useSession(!hosted)
+  const session = hosted ?? data
+  const api = useMemo(() => hosted ? createMfaApi(hosted.ticket) : mfaApi, [hosted])
   const [credentialPanel, setCredentialPanel] = useState<"email" | "password" | null>(null)
   const emailTrigger = useRef<HTMLButtonElement>(null)
   const passwordTrigger = useRef<HTMLButtonElement>(null)
@@ -84,7 +88,7 @@ export default function SecurityPage() {
     try {
       // A 401 pauses admission and cancels sibling reads. Preserve the verified
       // identity failure even if that sibling cancellation rejects first.
-      const results = await Promise.allSettled([mfaApi.status(), mfaApi.factors()])
+      const results = await Promise.allSettled([api.status(), api.factors()])
       const failures = results.filter(result => result.status === "rejected")
       const identityFailure = failures.find(result => result.reason instanceof MfaRequestError && result.reason.status === 401)
       if (identityFailure) throw identityFailure.reason
@@ -99,7 +103,7 @@ export default function SecurityPage() {
     } finally {
       if (lifetime.mounted && generation === lifetime.load) setLoading(false)
     }
-  }, [current, reportError, lifetime])
+  }, [api, current, reportError, lifetime])
 
   useEffect(() => {
     lifetime.mounted = true; void load()
@@ -143,7 +147,7 @@ export default function SecurityPage() {
     const epoch = beginOperation("grant"); if (epoch === undefined) return
     setGrantError(null)
     try {
-      const {grantId} = await mfaApi.requestGrant(grant.operation, grant.targetId, grant.parameters, grantCode,
+      const {grantId} = await api.requestGrant(grant.operation, grant.targetId, grant.parameters, grantCode,
         grant.passwordRequired ? grantPassword : undefined)
       if (!current(epoch)) throw new StaleMfaResponseError()
       const message = await grant.retry(grantId)
@@ -174,11 +178,11 @@ export default function SecurityPage() {
 
   function onBeginTotp() {
     void guarded("totp-begin", async () => {
-      const epoch = meAuthLifecycle.epoch(), setup = await mfaApi.totpOptions()
+      const epoch = meAuthLifecycle.epoch(), setup = await api.totpOptions()
       if (!current(epoch)) throw new StaleMfaResponseError()
       beginTotpSetup(setup)
     }, async grantId => {
-      const epoch = meAuthLifecycle.epoch(), setup = await mfaApi.totpOptions(grantId)
+      const epoch = meAuthLifecycle.epoch(), setup = await api.totpOptions(grantId)
       if (!current(epoch)) throw new StaleMfaResponseError()
       beginTotpSetup(setup)
     })
@@ -195,7 +199,7 @@ export default function SecurityPage() {
     if (!totpSetup) return
     void run("totp-confirm", async () => {
       const epoch = meAuthLifecycle.epoch()
-      await mfaApi.totpConfirm(totpSetup.factorId, totpCode)
+      await api.totpConfirm(totpSetup.factorId, totpCode)
       if (!current(epoch)) throw new StaleMfaResponseError()
       clearTotpSetup()
       return t("TOTP 已启用。")
@@ -203,7 +207,7 @@ export default function SecurityPage() {
   }
 
   async function generateRecoveryCodes(grantId?: string) {
-    const epoch = meAuthLifecycle.epoch(), codes = await mfaApi.recoveryCodes(grantId)
+    const epoch = meAuthLifecycle.epoch(), codes = await api.recoveryCodes(grantId)
     if (!current(epoch)) throw new StaleMfaResponseError()
     setRecoveryCodes(codes)
     await load()
@@ -234,7 +238,7 @@ export default function SecurityPage() {
         <CardContent className="space-y-3">
           <p>{t("登录邮箱")} · {loginEmail ?? t("邮箱暂不可用")}</p>
           <div className="flex flex-wrap gap-2">
-            {!session?.publicAccounts && <Button ref={emailTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
+            {(!session?.publicAccounts || hosted) && <Button ref={emailTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
               onClick={() => setCredentialPanel("email")}>{t("更换登录邮箱")}</Button>}
             <Button ref={passwordTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
               onClick={() => setCredentialPanel("password")}>{t("修改密码")}</Button>
@@ -242,9 +246,14 @@ export default function SecurityPage() {
         </CardContent>
       </Card>
       {credentialPanel && session?.subject && <CredentialPanel key={credentialPanel + ":" + session.subject}
-        kind={credentialPanel} subject={session.subject} publicAccounts={session.publicAccounts} trigger={credentialPanel === "email" ? emailTrigger : passwordTrigger}
+        kind={credentialPanel} subject={session.subject} publicAccounts={session.publicAccounts} hostedTicket={hosted?.ticket} trigger={credentialPanel === "email" ? emailTrigger : passwordTrigger}
         onClose={closeCredentialPanel} />}
 
+      {hosted && <Button variant="outline" disabled={busy !== null || credentialPanel !== null}
+        onClick={() => {
+          if ((meAuthLifecycle.reasons().length || recoveryCodes || totpSetup || pendingGrant || uncertain) && !window.confirm(t("重新认证将离开当前页面。请先保留必要内容并核实待定操作结果；确认离开？"))) return
+          window.location.assign(hosted.location)
+        }}>{t("返回账户中心")}</Button>}
       {loading && (
         <p role="status" className="text-muted-foreground">{t("加载中…")}</p>
       )}
@@ -263,7 +272,7 @@ export default function SecurityPage() {
           {uncertain && <p role="alert" className="text-destructive">{t("操作结果待核实。请先重新读取安全设置并核实结果，不要重复提交原操作。")}</p>}
           {(error || uncertain) && <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={paused || busy !== null} onClick={() => void load()}>{t("重新读取安全设置")}</Button>
-            {(reauthenticationNeeded || uncertain) && <Button asChild variant="outline"><a href={meAuthNavigation.href("/me/security")} onClick={event => {
+            {!hosted && (reauthenticationNeeded || uncertain) && <Button asChild variant="outline"><a href={meAuthNavigation.href("/me/security")} onClick={event => {
               event.preventDefault()
               if (meAuthLifecycle.reasons().length && !window.confirm(t("重新认证将离开当前页面。请先保留必要内容并核实待定操作结果；确认离开？"))) return
               meAuthNavigation.start("/me/security", true)
