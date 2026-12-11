@@ -385,20 +385,10 @@ app.MapGet("/me/callback/login/{provider}", async (HttpContext context) =>
 
     var identity = new ClaimsIdentity(CookieAuthenticationDefaults.AuthenticationScheme);
     identity.AddClaim(new Claim(Claims.Subject, result.Principal.GetClaim(Claims.Subject) ?? string.Empty));
-    var name = result.Principal.GetClaim(Claims.Name);
-    if (!string.IsNullOrEmpty(name))
-    {
-        identity.AddClaim(new Claim(Claims.Name, name));
-    }
     var email = result.Principal.GetClaim(Claims.Email);
     if (!string.IsNullOrEmpty(email))
     {
         identity.AddClaim(new Claim(Claims.Email, email));
-    }
-    var nickname = result.Principal.GetClaim(PandaAuthClaims.Nickname);
-    if (!string.IsNullOrEmpty(nickname))
-    {
-        identity.AddClaim(new Claim(PandaAuthClaims.Nickname, nickname));
     }
     foreach (var claimType in new[] { PandaAuthClaims.TenantId, PandaAuthClaims.TenantHost, PandaAuthClaims.SsoSessionId })
     {
@@ -536,9 +526,7 @@ app.MapGet("/me/api/session", async (HttpContext context, MeSessionValidator val
     return Results.Ok(new
     {
         subject = context.User.FindFirst(Claims.Subject)?.Value,
-        name = context.User.FindFirst(Claims.Name)?.Value,
         email = context.User.FindFirst(Claims.Email)?.Value,
-        nickname = context.User.FindFirst(PandaAuthClaims.Nickname)?.Value,
         roles = context.User.FindAll(Claims.Role).Select(claim => claim.Value).ToArray(),
         appHomeUrl = portalHomeUrl,
         appHomeLabel = portalHomeLabel.Length == 0 ? null : portalHomeLabel,
