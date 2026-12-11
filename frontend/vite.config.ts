@@ -19,7 +19,8 @@ const appVersion = (() => {
 // 对齐 panda-webapp 模式：构建产物直接落到 .NET BFF 的 wwwroot/me。
 export default defineConfig(({ mode }) => ({
   define: { __APP_VERSION__: JSON.stringify(appVersion) },
-  base: mode === "public-account" ? "/public/me/" : "/me/",
+  base: mode === "hosted-security" ? "/public/me/hosted-security/" : mode === "public-account" ? "/public/me/" : "/me/",
+  publicDir: mode === "hosted-security" ? false : "public",
   plugins: [react(), tailwindcss(), {
     name: 'pandalabs-app-title',
     transformIndexHtml: {
@@ -32,10 +33,11 @@ export default defineConfig(({ mode }) => ({
     alias: { "@": path.resolve(dirname, "./src") },
   },
   build: {
-    outDir: "../src/PandaAuth.Me/wwwroot/me",
+    outDir: mode === "hosted-security" ? "dist/hosted-security" : "../src/PandaAuth.Me/wwwroot/me",
     emptyOutDir: true,
     // vendor 分包:框架/组件库各自成 chunk(模板 v0.2 起的约定,vite 8 要求函数形式)。
     rollupOptions: {
+      input: mode === "hosted-security" ? path.resolve(dirname, "hosted-security.html") : undefined,
       output: {
         manualChunks(id: string) {
           if (!id.includes("node_modules")) return undefined
