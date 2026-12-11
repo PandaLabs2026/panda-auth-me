@@ -13,7 +13,8 @@ export default function HostedSecurityPage() {
   const [failed, setFailed] = useState(!ticket)
 
   useEffect(() => {
-    if (!ticket || !/^[A-Za-z0-9_-]{1,2048}$/.test(ticket) || import.meta.env.BASE_URL !== "/public/me/") {
+    const hostedBase = ["/public/me/", "/public/me/hosted-security/"].includes(import.meta.env.BASE_URL)
+    if (!ticket || !/^[A-Za-z0-9_-]{1,2048}$/.test(ticket) || !hostedBase) {
       setFailed(true)
       return
     }
