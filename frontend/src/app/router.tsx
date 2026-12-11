@@ -21,6 +21,7 @@ import { ProfilePresentationContext, useProfilePresentation } from "@/lib/profil
  */
 
 const SecurityPage = lazy(() => import("@/pages/security"))
+const HostedSecurityPage = lazy(() => import("@/pages/hosted-security"))
 const ProfileEditPage = lazy(() => import("@/pages/profile-edit"))
 
 function PageFallback() {
@@ -96,6 +97,7 @@ function LocalizedNotFound() {
 export const router = createBrowserRouter(
   [
     {path: "/sign-in", element: <LoginPage />},
+    {path: "/hosted-security", element: page(<HostedSecurityPage />)},
     {
       path: "/login",
       element: (

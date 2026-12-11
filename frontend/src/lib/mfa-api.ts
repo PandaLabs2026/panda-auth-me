@@ -102,37 +102,46 @@ async function fetchJson<T>(path: string, init?: RequestInit, epoch = meAuthLife
   } finally {off()}
 }
 
-async function post<T>(path: string, body?: unknown, grantId?: string): Promise<T> {
-  const epoch = meAuthLifecycle.epoch()
-  requireActive(epoch)
-  const release = meAuthLifecycle.protect("进行中的账户安全操作")
-  try {
-    const admission = await fetchJson<{token?: unknown}>(`${MFA_BASE}/antiforgery`, undefined, epoch)
-    if (typeof admission?.token !== "string" || !admission.token) throw new MfaRequestError(0, "操作请求缺少防伪凭据。")
+export const HOSTED_MFA = "/account/security/mfa/user"
+export const HOSTED_TICKET_HEADER = "X-Panda-Security-Handoff"
+
+export function createMfaApi(ticket?: string) {
+  const base = ticket ? HOSTED_MFA : MFA_BASE
+  const hosted = ticket ? { [HOSTED_TICKET_HEADER]: ticket } : undefined
+  async function post<T>(path: string, body?: unknown, grantId?: string): Promise<T> {
+    const epoch = meAuthLifecycle.epoch()
     requireActive(epoch)
-    return await fetchJson<T>(`${MFA_BASE}/${path}`, {
-      method: "POST",
-      headers: {"Content-Type": "application/json", RequestVerificationToken: admission.token,
-        "X-Requested-With": "XMLHttpRequest", ...(grantId ? {"X-Panda-Mfa-Grant": grantId} : {})},
-      body: JSON.stringify(body ?? {}),
-    }, epoch)
-  } finally {release()}
+    const release = meAuthLifecycle.protect("进行中的账户安全操作")
+    try {
+      const admission = await fetchJson<{token?: unknown}>(`${base}/antiforgery`, { headers: hosted }, epoch)
+      if (typeof admission?.token !== "string" || !admission.token) throw new MfaRequestError(0, "操作请求缺少防伪凭据。")
+      requireActive(epoch)
+      return await fetchJson<T>(`${base}/${path}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", RequestVerificationToken: admission.token,
+          "X-Requested-With": "XMLHttpRequest", ...hosted, ...(grantId ? {"X-Panda-Mfa-Grant": grantId} : {})},
+        body: JSON.stringify(body ?? {}),
+      }, epoch)
+    } finally {release()}
+  }
+
+  return {
+    status: () => fetchJson<MfaStatus>(`${base}/status`, { headers: hosted }),
+    factors: () => fetchJson<MfaFactor[]>(`${base}/factors`, { headers: hosted }),
+
+    // 操作授权（AUTH-DELIVERY-002，Passkey 退役后特敏感自助操作的单次授权）：
+    // TOTP 码 + 操作者本人密码 → { grantId }，5 分钟内单次消费，重试原请求时带
+    // X-Panda-Mfa-Grant 头。
+    requestGrant: (operation: string, targetId: string, parameters: Record<string, string | null> | null, totpCode: string, currentPassword?: string) =>
+      post<{ grantId: string; expiresAt: string }>("grants", { operation, targetId, parameters, totpCode, currentPassword }),
+
+    totpOptions: (grantId?: string) =>
+      post<{ factorId: string; secret: string; provisioningUri: string }>("totp/options", undefined, grantId),
+    totpConfirm: (factorId: string, code: string) => post<{ status: string }>("totp/confirm", { factorId, code }),
+
+    recoveryCodes: (grantId?: string) => post<string[]>("recovery-codes", undefined, grantId),
+    revokeFactor: (factorId: string, grantId?: string) => post<{ status: string }>("factors/revoke", { factorId }, grantId),
+  }
 }
 
-export const mfaApi = {
-  status: () => fetchJson<MfaStatus>(`${MFA_BASE}/status`),
-  factors: () => fetchJson<MfaFactor[]>(`${MFA_BASE}/factors`),
-
-  // 操作授权（AUTH-DELIVERY-002，Passkey 退役后特敏感自助操作的单次授权）：
-  // TOTP 码 + 操作者本人密码 → { grantId }，5 分钟内单次消费，重试原请求时带
-  // X-Panda-Mfa-Grant 头。
-  requestGrant: (operation: string, targetId: string, parameters: Record<string, string | null> | null, totpCode: string, currentPassword?: string) =>
-    post<{ grantId: string; expiresAt: string }>("grants", { operation, targetId, parameters, totpCode, currentPassword }),
-
-  totpOptions: (grantId?: string) =>
-    post<{ factorId: string; secret: string; provisioningUri: string }>("totp/options", undefined, grantId),
-  totpConfirm: (factorId: string, code: string) => post<{ status: string }>("totp/confirm", { factorId, code }),
-
-  recoveryCodes: (grantId?: string) => post<string[]>("recovery-codes", undefined, grantId),
-  revokeFactor: (factorId: string, grantId?: string) => post<{ status: string }>("factors/revoke", { factorId }, grantId),
-}
+export const mfaApi = createMfaApi()

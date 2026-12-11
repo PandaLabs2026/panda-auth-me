@@ -1,4 +1,6 @@
 {
+  "返回账户中心": "Return to account center",
+  "安全设置会话已失效。请返回原账户中心并重新打开。": "This security session has expired. Return to the account center and open security settings again.",
   "撤销 TOTP": "Revoke TOTP",
   "撤销 TOTP 需验证当前验证码与登录密码；最后一个 TOTP 不可撤销（请使用「更换 TOTP」）。": "Revoking TOTP requires the current verification code and password; the last TOTP authenticator cannot be revoked (use “Replace TOTP” instead).",
   "导航": "Navigation",
