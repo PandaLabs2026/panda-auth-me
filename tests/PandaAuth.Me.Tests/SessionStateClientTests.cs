@@ -34,6 +34,28 @@ public class SessionStateClientTests
         Assert.Contains("sid-1", calls.Single(call => call.Path == "/session-state/v1/revoke").Body);
     }
 
+    [Theory]
+    [InlineData(false, "me-session-api")]
+    [InlineData(true, "public-me-session-api")]
+    public async Task TokenUsesIssuerWhileSessionChecksStayInternal(bool publicAccounts, string clientId)
+    {
+        var destinations = new List<Uri>();
+        var client = Create(new StubHandler(async request =>
+        {
+            destinations.Add(request.RequestUri!);
+            if (request.RequestUri!.AbsolutePath == "/connect/token")
+            {
+                Assert.Contains($"client_id={clientId}", await request.Content!.ReadAsStringAsync());
+                return Json("{\"access_token\":\"fixture\",\"expires_in\":300}");
+            }
+            return Json("{\"revoked\":false}");
+        }), publicAccounts);
+        Assert.False(await client.IsRevokedAsync("sid", default));
+        await client.RevokeAsync("sid", default);
+        Assert.Equal(new[] { new Uri("https://issuer.test/connect/token"),
+            new Uri("http://server/session-state/v1/check"), new Uri("http://server/session-state/v1/revoke") }, destinations);
+    }
+
     [Fact]
     public async Task Check_WhenServerUnavailable_ThrowsForFailClosedCaller()
     {
@@ -57,14 +79,15 @@ public class SessionStateClientTests
         await client.RevokeLoginAsync(sid, default);
         Assert.Contains(PandaAuth.Shared.PandaAuthSessionApi.SsoRevoke, paths);
     }
-    private static SessionStateClient Create(HttpMessageHandler handler)
+    private static SessionStateClient Create(HttpMessageHandler handler, bool publicAccounts = false)
     {
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://server/") };
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
+            ["Auth:PublicAccounts"] = publicAccounts.ToString(),
             ["Auth:SessionState:ClientSecret"] = "test-secret",
         }).Build();
-        return new SessionStateClient(http, config);
+        return new SessionStateClient(http, config, new Uri("https://issuer.test/"));
     }
 
     private static HttpResponseMessage Json(string value) => new(HttpStatusCode.OK)
