@@ -213,10 +213,10 @@ builder.Services.AddHttpClient("session-state", client =>
 {
     client.BaseAddress = new Uri(sessionStateBase);
     client.Timeout = TimeSpan.FromSeconds(5);
-});
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddSingleton(services => new SessionStateClient(
     services.GetRequiredService<IHttpClientFactory>().CreateClient("session-state"),
-    services.GetRequiredService<IConfiguration>()));
+    services.GetRequiredService<IConfiguration>(), issuer));
 builder.Services.AddHttpClient(MeSessionValidator.ClientName, client => client.Timeout = TimeSpan.FromSeconds(10))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<IMeSessionRefresher, MeSessionRefresher>();
