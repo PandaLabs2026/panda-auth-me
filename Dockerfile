@@ -11,23 +11,28 @@ WORKDIR /src/panda-auth-me/frontend
 # lockfile 必选：去掉 `*` 通配后缺失即构建失败，避免装出与提交内容无关的依赖树
 COPY panda-auth-me/frontend/package.json panda-auth-me/frontend/pnpm-lock.yaml ./
 # Host capacity admission precedes Docker. The container owns its dependency caches.
-RUN --mount=type=cache,id=panda-auth-me-pnpm12-store,target=/pnpm/store,sharing=locked \
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    --mount=type=cache,id=panda-auth-me-pnpm12-store,target=/pnpm/store,sharing=locked \
     --mount=type=cache,id=panda-auth-me-pnpm12-metadata,target=/pnpm/metadata,sharing=locked \
     PNPM_CONFIG_STORE_DIR=/pnpm/store PNPM_CONFIG_CACHE_DIR=/pnpm/metadata \
     npm exec --yes --package=pnpm@12.21.0 -- pnpm install --frozen-lockfile --network-concurrency=8 --child-concurrency=1
 COPY panda-auth-me/frontend/ .
-RUN ./node_modules/.bin/tsc --noEmit
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    ./node_modules/.bin/tsc --noEmit
 
 FROM frontend-dependencies AS frontend
-RUN ./node_modules/.bin/vite build
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    RAYON_NUM_THREADS=1 GOMAXPROCS=1 ./node_modules/.bin/vite build
 
 FROM frontend-dependencies AS frontend-public
-RUN ./node_modules/.bin/vite build --mode public-account
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    RAYON_NUM_THREADS=1 GOMAXPROCS=1 ./node_modules/.bin/vite build --mode public-account
 
 # ================= 后端构建 =================
 # 基础镜像 digest 钉值，原 tag：mcr.microsoft.com/dotnet/sdk:10.0（2026-10-06 解析）
 FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS build
 WORKDIR /src
+ENV DOTNET_PROCESSOR_COUNT=1 DOTNET_GCConserveMemory=7 DOTNET_GCHeapHardLimit=20000000
 # restore 缓存层：先只进清单文件（本仓 slnx/global.json/props 落在 /src，与旧布局一致，
 # 再补 publish 目标工程的 csproj 与引用图上的 share props + share/src csproj），
 # NuGet 还原只随这些文件变化，日常源码改动直接命中缓存层，不再重跑 restore。
@@ -35,23 +40,26 @@ COPY panda-auth-me/PandaAuth.Me.slnx panda-auth-me/global.json panda-auth-me/Dir
 COPY panda-auth-me/src/PandaAuth.Me/PandaAuth.Me.csproj panda-auth-me/src/PandaAuth.Me/
 COPY panda-auth-share/Directory.Build.props panda-auth-share/
 COPY panda-auth-share/src/PandaAuth.Shared/PandaAuth.Shared.csproj panda-auth-share/src/PandaAuth.Shared/
-RUN dotnet restore panda-auth-me/src/PandaAuth.Me
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    dotnet restore panda-auth-me/src/PandaAuth.Me --disable-parallel -m:1 --disable-build-servers
 # 全量源码层：bin/obj 已被 Dockerfile.dockerignore 挡在上下文外，restore 生成的
 # obj/project.assets.json 不会被宿主产物覆盖，publish --no-restore 直接复用。
 COPY panda-auth-me/src/ panda-auth-me/src/
 COPY panda-auth-share/ panda-auth-share/
-RUN dotnet publish panda-auth-me/src/PandaAuth.Me -c Release -o /app --no-restore --nologo
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    dotnet publish panda-auth-me/src/PandaAuth.Me -c Release -o /app --no-restore --nologo -m:1 --disable-build-servers -p:UseSharedCompilation=false
 
 # ================= 运行阶段 =================
 # .NET/ASP.NET安全补丁10.0.16；与Server共用已核验的不可变运行时基线。
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16@sha256:e4f02c02f087efd118ac2d279306df7ef2c686945dd9e42e53a5666564830cd7 AS runtime-base
-RUN sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get -o Acquire::Retries=0 -o Acquire::https::Timeout=30 update \
-    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends --only-upgrade \
+RUN --mount=type=cache,id=panda-auth-server-build-slot,target=/run/build-slot,sharing=locked \
+    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources \
+    && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=45 --error-on=any update \
+    && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=45 install -y --no-install-recommends --only-upgrade \
         apt=2.8.4ubuntu0.1 libapt-pkg6.0t64=2.8.4ubuntu0.1 \
         libc6=2.39-0ubuntu8.13 libc-bin=2.39-0ubuntu8.13 \
         login=1:4.13+dfsg1-4ubuntu3.4 passwd=1:4.13+dfsg1-4ubuntu3.4 \
-    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends curl \
+    && apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=45 install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 
