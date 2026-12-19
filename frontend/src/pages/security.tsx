@@ -236,7 +236,7 @@ export default function SecurityPage({ hosted }: { hosted?: HostedSession } = {}
           <CardDescription>{t("凭据修改成功后需要重新登录。")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
-          <p>{t("登录邮箱")} · {loginEmail ?? t("邮箱暂不可用")}</p>
+          {(!hosted || loginEmail) && <p>{t("登录邮箱")} · {loginEmail ?? t("邮箱暂不可用")}</p>}
           <div className="flex flex-wrap gap-2">
             {(!session?.publicAccounts || hosted) && <Button ref={emailTrigger} variant="outline" disabled={credentialPanel !== null || !session?.subject || paused || uncertain || busy !== null || pendingGrant !== null}
               onClick={() => setCredentialPanel("email")}>{t("更换登录邮箱")}</Button>}
