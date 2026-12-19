@@ -69,6 +69,14 @@ afterEach(() => {
 })
 
 describe("SecurityPage", () => {
+  it("omits the missing profile warning in hosted mode and keeps credential actions", () => {
+    routeFetch(totpUserState())
+    render(<Providers><SecurityPage hosted={{ ticket: "test", subject: "user", publicAccounts: true, location: "/me/security" }} /></Providers>)
+    expect(screen.queryByText(/邮箱暂不可用/)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "更换登录邮箱" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "修改密码" })).toBeInTheDocument()
+  })
+
   it("changes the login email in a guarded ContextPanel and keeps the security page mounted", async () => {
     const calls: Array<[string, URLSearchParams, Headers]> = []
     vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
