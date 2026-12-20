@@ -105,10 +105,10 @@ export default function CredentialPanel({ kind, subject, publicAccounts, hostedT
     try {
       const csrf = await fetchWithTimeout(startPath, { ...init, headers }, async response => {
         if (response.status === 401 || response.status === 403) return null
-        if (!response.ok || !response.headers.get("content-type")?.includes("application/json"))
+        if (response.status !== 200 || !/^application\/json\s*(?:;|$)/i.test(response.headers.get("content-type") ?? ""))
           throw new Error(unavailable)
         const result: { token?: unknown } = await response.json()
-        if (typeof result.token !== "string" || !result.token) throw new Error(unavailable)
+        if (typeof result.token !== "string" || !result.token.trim()) throw new Error(unavailable)
         return result.token
       })
       if (!current()) return
