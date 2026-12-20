@@ -1,3 +1,4 @@
+import { createMemoryRouter, RouterProvider } from "react-router"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -11,12 +12,13 @@ const queries = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
 })
 
+const router = createMemoryRouter([{ path: "/", element: <HostedSecurityPage /> }])
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ErrorBoundary>
       <QueryClientProvider client={queries}>
         <I18nProvider config={i18nConfig}>
-          <HostedSecurityPage />
+          <RouterProvider router={router} />
         </I18nProvider>
       </QueryClientProvider>
     </ErrorBoundary>

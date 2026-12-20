@@ -124,6 +124,36 @@ describe("SecurityPage", () => {
     }
   })
 
+  it.each([
+    ["password", 202, "application/json", "csrf"],
+    ["email", 206, "application/json", "csrf"],
+    ["password", 200, "application/jsonp", "csrf"],
+    ["email", 200, "application/json", "   "],
+  ] as const)("does not submit %s with an invalid antiforgery response (%i, %s)", async (kind, status, type, token) => {
+    const password = kind === "password"
+    const requests: string[] = []
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
+      if (input === "/account/security/mfa/user/credentials/change-" + kind) {
+        requests.push((init.method ?? "GET") + ":" + new Headers(init.headers).get("X-Panda-Security-Handoff"))
+        return new Response(JSON.stringify({ token }), { status, headers: { "Content-Type": type } })
+      }
+      return totpUserState().find(([path]) => path === input.replace("/account/security/mfa/", "/account/mfa/"))![1]()
+    }))
+    const client = new QueryClient()
+    client.setQueryData(["session"], testSession)
+    const router = createMemoryRouter([{ path: "/", element: <SecurityPage hosted={{ ticket: "fixture", subject: "fixture", publicAccounts: true, location: "https://account.example.invalid/me/security" }} /> }])
+    render(<QueryClientProvider client={client}><I18nProvider config={i18nConfig}>
+      <RouterProvider router={router} />
+    </I18nProvider></QueryClientProvider>)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole("button", { name: password ? "修改密码" : "更换登录邮箱" }))
+    await user.type(await screen.findByLabelText("当前密码"), "fixture-old")
+    await user.type(screen.getByLabelText(password ? "新密码" : "新登录邮箱"), password ? "fixture-new" : "a@example.invalid")
+    await user.click(screen.getByRole("button", { name: password ? "保存新密码" : "发送验证邮件" }))
+    expect(requests).toEqual(["GET:fixture"])
+    expect(await screen.findByText(/暂不可用，请稍后重试。/)).toBeVisible()
+  })
+
   it("keeps password changes in the security ContextPanel", async () => {
     const post = vi.fn(async () => new Response(null, {status: 204}))
     vi.stubGlobal("fetch", vi.fn(async (input: string, init: RequestInit) => {
