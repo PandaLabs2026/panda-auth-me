@@ -7,8 +7,8 @@ namespace PandaAuth.Me;
 /// <remarks>
 /// 规范租户主机是 t####-auth.sNNN.pandacloud.cc；旧式后缀形态已随 ADR-061 退役
 /// （其推导分支于 ADR-090 卫生批 2026-10-24 移除，本文件迁移至共享解析器，与 Auth Admin 同构）。
-/// 平台/遗留主机（如 auth.appliket.com、localhost）没有租户语义，直接放行；
-/// 只有能被共享解析器识别为规范租户主机时才要求 claims 与主机一致。
+/// 启用校验后，仅对规范 PandaAuth 租户主机比对租户标识和主机名两项声明。
+/// 本机地址、非规范主机和其他产品主机跳过这一项租户校验。
 /// 总开关 Auth:TenantRouting:Enabled 默认 false，与服务端/Admin 保持同一发布节奏。
 /// </remarks>
 public static class TenantHostContext
@@ -22,7 +22,7 @@ public static class TenantHostContext
         var host = context.Request.Host.Host;
         if (IsLocalHost(host)) return true;
 
-        // 非规范主机（平台域/遗留域/内网别名）没有租户语义，放行；规范主机必须自证。
+        // 共享解析器还识别其他产品的租户主机，此处只校验 PandaAuth。
         if (!TenantCanonicalHost.TryParse(host, out var tenantId, out var product, out _) ||
             product != TenantProduct.PandaAuth)
         {
