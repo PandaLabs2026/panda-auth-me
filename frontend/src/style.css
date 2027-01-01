@@ -158,3 +158,5 @@
   --typeset-leading: 1.6;
   --typeset-flow: 1em;
 }
+
+.dark img[src$="/pandaauth-logo-horizontal.png"] { content: url("/pandaauth-logo-horizontal-dark.png"); }
